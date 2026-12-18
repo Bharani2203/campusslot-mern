@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Bell, CalendarDays, FlaskConical, LayoutDashboard, LogOut, Menu, Settings2, X } from 'lucide-react';
 import { Link, NavLink } from 'react-router-dom';
 import { notificationApi } from '../../api/notificationApi';
@@ -9,6 +9,7 @@ function NotificationBell() {
   const [notifications, setNotifications] = useState([]);
   const [open, setOpen] = useState(false);
   const [error, setError] = useState('');
+  const containerRef = useRef(null);
   const unreadCount = notifications.filter((item) => !item.isRead).length;
 
   const refresh = async () => {
@@ -17,6 +18,15 @@ function NotificationBell() {
   };
 
   useEffect(() => { if (user) refresh(); }, [user?.id]);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const closeOnOutsideClick = (event) => {
+      if (!containerRef.current?.contains(event.target)) setOpen(false);
+    };
+    document.addEventListener('pointerdown', closeOnOutsideClick);
+    return () => document.removeEventListener('pointerdown', closeOnOutsideClick);
+  }, [open]);
 
   const markRead = async (id) => {
     try {
@@ -36,13 +46,12 @@ function NotificationBell() {
 
   if (!user) return null;
   return (
-    <div className="relative">
+    <div className="relative" ref={containerRef}>
       <button className="icon-button relative" onClick={() => { setOpen((value) => !value); if (!open) refresh(); }} aria-label="Notifications">
         <Bell size={19} />
         {unreadCount > 0 && <span className="notification-count">{unreadCount > 9 ? '9+' : unreadCount}</span>}
       </button>
       {open && <>
-        <button className="fixed inset-0 z-30 cursor-default" aria-label="Close notifications" onClick={() => setOpen(false)} />
         <section className="notification-panel">
           <header className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
             <div><h2 className="font-semibold text-slate-900">Notifications</h2><p className="text-xs text-slate-500">{unreadCount} unread</p></div>
