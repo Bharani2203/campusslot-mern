@@ -57,6 +57,11 @@ export function AuthProvider({ children }) {
 
   const login = async (email, password) => saveSession(await authApi.login({ email, password }));
   const register = async (data) => saveSession(await authApi.register(data));
+  const updateUser = (updatedUser) => {
+    localStorage.setItem(USER_KEY, JSON.stringify(updatedUser));
+    setUser(updatedUser);
+    return updatedUser;
+  };
   const logout = () => {
     clearSession();
     window.location.assign('/login');
@@ -69,6 +74,7 @@ export function AuthProvider({ children }) {
     loading,
     login,
     register,
+    updateUser,
     logout,
   }), [user, loading]);
 

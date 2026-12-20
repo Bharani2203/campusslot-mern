@@ -4,6 +4,7 @@ const { FIXED_TIME_SLOTS } = require('../utils/constants');
 const labSchema = new mongoose.Schema(
   {
     name: { type: String, required: true, unique: true, trim: true },
+    category: { type: String, default: '', trim: true, index: true },
     location: { type: String, required: true, trim: true },
     capacity: { type: Number, required: true, min: 1 },
     description: { type: String, default: '', trim: true },

@@ -8,6 +8,7 @@ const requireRole = require('../middleware/requireRole');
 const { FIXED_TIME_SLOTS, BOOKING_STATUSES } = require('../utils/constants');
 const { isUnderMaintenance, isValidDate } = require('../utils/maintenance');
 const { isValidId, sendInvalidId } = require('../utils/http');
+const logActivity = require('../utils/activityLog');
 
 const router = express.Router();
 const adminOnly = [authMiddleware, requireRole('admin')];
@@ -87,6 +88,7 @@ router.post('/', authMiddleware, async (req, res) => {
     purpose: purpose.trim(),
     status: 'pending',
   });
+  await logActivity(req, 'created', 'Booking', booking._id, `Requested ${resource.name} for ${date} (${slot})`, { resourceType, resourceId, status: 'pending' });
   await notify(req.user.id, 'booking_created', 'Booking request submitted',
     `Your booking request for ${resource.name} on ${date} (${slot}) is pending review.`);
 
@@ -137,6 +139,7 @@ router.patch('/:id/approve', ...adminOnly, async (req, res) => {
     const exists = await Booking.exists({ _id: req.params.id });
     return res.status(exists ? 409 : 404).json({ message: exists ? 'Only pending bookings can be approved' : 'Booking not found' });
   }
+  await logActivity(req, 'approved', 'Booking', booking._id, `Approved booking for ${booking.resourceId.name}`, { date: booking.date, slot: booking.slot });
   await notify(booking.userId, 'booking_approved', 'Booking approved',
     `Your booking for ${booking.resourceId.name} on ${booking.date} (${booking.slot}) was approved.`);
   return res.json(booking);
@@ -155,6 +158,7 @@ router.patch('/:id/reject', ...adminOnly, async (req, res) => {
     const exists = await Booking.exists({ _id: req.params.id });
     return res.status(exists ? 409 : 404).json({ message: exists ? 'Only pending bookings can be rejected' : 'Booking not found' });
   }
+  await logActivity(req, 'rejected', 'Booking', booking._id, `Rejected booking for ${booking.resourceId.name}`, { date: booking.date, slot: booking.slot });
   await notify(booking.userId, 'booking_rejected', 'Booking rejected',
     `Your booking for ${booking.resourceId.name} on ${booking.date} (${booking.slot}) was rejected.`);
   return res.json(booking);
@@ -175,6 +179,7 @@ router.patch('/:id/cancel', authMiddleware, async (req, res) => {
   ).populate('resourceId');
   if (!booking) return res.status(409).json({ message: 'Only pending or approved bookings can be cancelled' });
 
+  await logActivity(req, 'cancelled', 'Booking', booking._id, `Cancelled booking for ${booking.resourceId.name}`, { date: booking.date, slot: booking.slot });
   await notify(booking.userId, 'booking_cancelled', 'Booking cancelled',
     `Your booking for ${booking.resourceId.name} on ${booking.date} (${booking.slot}) was cancelled.`);
   return res.json(booking);

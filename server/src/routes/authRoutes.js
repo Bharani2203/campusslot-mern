@@ -3,6 +3,7 @@ const { z } = require('zod');
 const User = require('../models/User');
 const authMiddleware = require('../middleware/authMiddleware');
 const { comparePassword, hashPassword, signToken } = require('../utils/auth');
+const logActivity = require('../utils/activityLog');
 
 const router = express.Router();
 
@@ -23,6 +24,8 @@ const publicUser = (user) => ({
   name: user.name,
   email: user.email,
   role: user.role,
+  department: user.department || '',
+  rollNo: user.rollNo || '',
 });
 
 router.post('/register', async (req, res) => {
@@ -48,6 +51,9 @@ router.post('/register', async (req, res) => {
     role: 'student',
   });
 
+  req.user = { id: user._id.toString(), email: user.email };
+  await logActivity(req, 'registered', 'User', user._id, 'Created an account');
+
   return res.status(201).json({ token: signToken(user), user: publicUser(user) });
 });
 
@@ -62,6 +68,9 @@ router.post('/login', async (req, res) => {
   if (!user || !(await comparePassword(password, user.passwordHash))) {
     return res.status(401).json({ message: 'Invalid email or password' });
   }
+
+  req.user = { id: user._id.toString(), email: user.email };
+  await logActivity(req, 'logged_in', 'User', user._id, 'Signed in');
 
   return res.json({ token: signToken(user), user: publicUser(user) });
 });

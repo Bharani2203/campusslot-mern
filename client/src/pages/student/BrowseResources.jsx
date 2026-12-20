@@ -8,6 +8,8 @@ export default function BrowseResources() {
   const [type, setType] = useState('labs');
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState('');
+  const [category, setCategory] = useState('');
+  const [categories, setCategories] = useState([]);
   const [resources, setResources] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -16,12 +18,12 @@ export default function BrowseResources() {
     let active = true;
     setLoading(true);
     const getter = type === 'labs' ? resourceApi.getLabs : resourceApi.getEquipment;
-    getter({ ...(query ? { search: query } : {}), ...(status ? { status } : {}) })
-      .then((items) => { if (active) { setResources(items); setError(''); } })
+    getter({ ...(query ? { search: query } : {}), ...(status ? { status } : {}), ...(category ? { category } : {}) })
+      .then((items) => { if (active) { setResources(items); setCategories((old) => [...new Set([...old, ...items.map((item) => item.category).filter(Boolean)])].sort()); setError(''); } })
       .catch((requestError) => { if (active) setError(requestError.response?.data?.message || 'Resources could not be loaded.'); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [type, query, status]);
+  }, [type, query, status, category]);
 
   return (
     <main className="page-shell">
@@ -39,6 +41,7 @@ export default function BrowseResources() {
           <div className="flex flex-col gap-2 sm:flex-row">
             <label className="search-field"><Search size={17} /><input aria-label="Search resources" placeholder="Search by name or location" value={query} onChange={(event) => setQuery(event.target.value)} /></label>
             <select className="select-field sm:w-44" aria-label="Filter by status" value={status} onChange={(event) => setStatus(event.target.value)}><option value="">All statuses</option><option value="available">Available</option><option value="maintenance">Maintenance</option></select>
+            <select className="select-field sm:w-44" aria-label="Filter by category" value={category} onChange={(event) => setCategory(event.target.value)}><option value="">All categories</option>{categories.map((value) => <option key={value} value={value}>{value}</option>)}</select>
           </div>
         </div>
       </section>
@@ -53,6 +56,7 @@ export default function BrowseResources() {
               <div className="resource-card-art"><span className="resource-icon">{type === 'labs' ? 'LAB' : 'GEAR'}</span><BookingStatusBadge status={resource.status} /></div>
               <div className="p-5">
                 <h2 className="text-lg font-semibold text-slate-900">{resource.name}</h2>
+                {resource.category && <span className="mt-1 inline-block rounded-full bg-indigo-50 px-2.5 py-1 text-xs font-medium text-indigo-700">{resource.category}</span>}
                 <p className="mt-1 line-clamp-2 min-h-10 text-sm leading-relaxed text-slate-500">{resource.description || (type === 'labs' ? resource.location : resource.serialNo)}</p>
                 <div className="mt-4 flex flex-wrap gap-x-4 gap-y-2 text-xs text-slate-500">
                   {type === 'labs' ? <><span>{resource.location}</span><span className="inline-flex items-center gap-1"><Users size={14} />Capacity {resource.capacity}</span></> : <><span>SN {resource.serialNo}</span><span>{resource.labId?.name || 'Campus equipment'}</span></>}

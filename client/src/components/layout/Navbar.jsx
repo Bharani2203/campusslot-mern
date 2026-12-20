@@ -104,7 +104,7 @@ export default function Navbar() {
         <div className="flex items-center gap-2">
           {user ? <>
             <NotificationBell />
-            <div className="hidden border-l border-slate-200 pl-3 sm:block"><span className="block max-w-36 truncate text-xs font-semibold text-slate-800">{user.name}</span><span className="text-[10px] capitalize text-slate-400">{user.role}</span></div>
+            <Link to="/profile" onClick={() => setMobileOpen(false)} className="hidden border-l border-slate-200 pl-3 sm:block"><span className="block max-w-36 truncate text-xs font-semibold text-slate-800">{user.name}</span><span className="text-[10px] capitalize text-slate-400">Profile · {user.role}</span></Link>
             <button className="icon-button hidden sm:flex" aria-label="Sign out" title="Sign out" onClick={logout}><LogOut size={17} /></button>
           </> : <>
             <Link className="button-quiet hidden sm:inline-flex" to="/login">Sign in</Link>
@@ -113,7 +113,7 @@ export default function Navbar() {
           <button className="icon-button lg:hidden" aria-label={mobileOpen ? 'Close menu' : 'Open menu'} onClick={() => setMobileOpen((value) => !value)}>{mobileOpen ? <X size={20} /> : <Menu size={20} />}</button>
         </div>
       </div>
-      {mobileOpen && <div className="border-t border-slate-100 bg-white px-4 py-3 lg:hidden"><nav className="mx-auto flex max-w-7xl flex-col gap-1">{navItems}{!user && <><NavLink className="nav-item" to="/login" onClick={() => setMobileOpen(false)}>Sign in</NavLink><NavLink className="nav-item" to="/register" onClick={() => setMobileOpen(false)}>Create account</NavLink></>}{user && <button className="nav-item text-left text-rose-600" onClick={logout}><LogOut size={17} />Sign out</button>}</nav></div>}
+      {mobileOpen && <div className="border-t border-slate-100 bg-white px-4 py-3 lg:hidden"><nav className="mx-auto flex max-w-7xl flex-col gap-1">{navItems}{user && <NavLink className="nav-item" to="/profile" onClick={() => setMobileOpen(false)}>My profile</NavLink>}{!user && <><NavLink className="nav-item" to="/login" onClick={() => setMobileOpen(false)}>Sign in</NavLink><NavLink className="nav-item" to="/register" onClick={() => setMobileOpen(false)}>Create account</NavLink></>}{user && <button className="nav-item text-left text-rose-600" onClick={logout}><LogOut size={17} />Sign out</button>}</nav></div>}
     </header>
   );
 }
