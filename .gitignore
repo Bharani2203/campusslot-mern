@@ -1,4 +1,8 @@
-server/.env
-client/.env
+# Local environment files; keep the checked-in example templates.
+.env
+.env.*
+!.env.example
+
+# Installed dependencies.
 node_modules/
 client/dist/
