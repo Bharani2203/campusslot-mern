@@ -1,6 +1,6 @@
 import { Clock3, Wrench } from 'lucide-react';
 
-export default function SlotPickerGrid({ slots = [], selectedSlot, onSelect, note }) {
+export default function SlotPickerGrid({ slots = [], selectedSlot, onSelect, note, onWaitlist, waitlistedSlots = [], joiningSlot }) {
   if (!slots.length) return <div className="empty-state">Choose a date to see available slots.</div>;
   return (
     <div>
@@ -26,6 +26,7 @@ export default function SlotPickerGrid({ slots = [], selectedSlot, onSelect, not
           );
         })}
       </div>
+      {onWaitlist && slots.some((item) => item.status === 'booked') && <div className="mt-4 border-t border-slate-100 pt-3"><p className="mb-2 text-xs font-semibold text-slate-600">Booked slots</p><div className="flex flex-wrap gap-2">{slots.filter((item) => item.status === 'booked').map(({ slot }) => <button key={slot} type="button" className="button-quiet" disabled={joiningSlot === slot || waitlistedSlots.includes(slot)} onClick={() => onWaitlist(slot)}>{waitlistedSlots.includes(slot) ? `On waitlist · ${slot}` : joiningSlot === slot ? 'Joining…' : `Join waitlist · ${slot}`}</button>)}</div></div>}
       <div className="mt-4 flex flex-wrap gap-x-5 gap-y-2 text-xs text-slate-500">
         <span className="legend"><i className="dot dot-green" />Available</span>
         <span className="legend"><i className="dot dot-amber" />Booked</span>

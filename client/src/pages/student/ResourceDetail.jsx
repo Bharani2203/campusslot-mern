@@ -22,6 +22,8 @@ export default function ResourceDetail() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
+  const [joiningSlot, setJoiningSlot] = useState('');
+  const [waitlistedSlots, setWaitlistedSlots] = useState([]);
   const isLab = resourceType === 'lab';
 
   const loadAvailability = async () => {
@@ -51,7 +53,7 @@ export default function ResourceDetail() {
     return () => { active = false; };
   }, [id, isLab]);
 
-  useEffect(() => { setSelectedSlot(''); setMessage(''); loadAvailability(); }, [date, resourceType, id]);
+  useEffect(() => { setSelectedSlot(''); setMessage(''); setWaitlistedSlots([]); loadAvailability(); }, [date, resourceType, id]);
 
   const minDate = useMemo(todayLocal, []);
   const submitBooking = async (event) => {
@@ -78,6 +80,16 @@ export default function ResourceDetail() {
     } finally { setSubmitting(false); }
   };
 
+  const joinWaitlist = async (slot) => {
+    setJoiningSlot(slot); setError(''); setMessage('');
+    try {
+      await bookingApi.joinWaitlist({ resourceType, resourceId: id, date, slot });
+      setWaitlistedSlots((old) => [...old, slot]);
+      setMessage(`You joined the waitlist for ${slot}. We’ll notify you if it opens.`);
+    } catch (requestError) { setError(requestError.response?.data?.message || 'Could not join this waitlist.'); }
+    finally { setJoiningSlot(''); }
+  };
+
   if (loading) return <main className="page-center"><span className="spinner" />Loading resource…</main>;
   if (!resource) return <main className="page-shell"><div className="alert-error">{error || 'Resource not found.'}</div><Link className="resource-link mt-4" to="/resources"><ArrowLeft size={16} />Back to resources</Link></main>;
 
@@ -93,7 +105,7 @@ export default function ResourceDetail() {
           <label className="form-label mt-5 max-w-xs" htmlFor="booking-date">Booking date<div className="input-icon"><CalendarDays size={17} /><input id="booking-date" type="date" min={minDate} value={date} onChange={(event) => setDate(event.target.value)} /></div></label>
           {error && <div className="alert-error mt-4" role="alert">{error}</div>}
           {message && <div className="alert-success mt-4" role="status">{message}</div>}
-          <div className="mt-5"><SlotPickerGrid slots={slots} selectedSlot={selectedSlot} onSelect={(slot) => { setSelectedSlot(slot); setError(''); }} note={resource.status === 'maintenance' ? resource.maintenanceNote || 'This resource is currently under maintenance.' : ''} /></div>
+          <div className="mt-5"><SlotPickerGrid slots={slots} selectedSlot={selectedSlot} onSelect={(slot) => { setSelectedSlot(slot); setError(''); }} onWaitlist={joinWaitlist} waitlistedSlots={waitlistedSlots} joiningSlot={joiningSlot} note={resource.status === 'maintenance' ? resource.maintenanceNote || 'This resource is currently under maintenance.' : ''} /></div>
         </section>
         <section className="panel h-fit p-5 sm:p-6"><span className="eyebrow">Request reservation</span><h2 className="section-title mt-1">Booking details</h2><form className="mt-5 space-y-4" onSubmit={submitBooking}>
           <div className="rounded-xl bg-slate-50 p-4 text-sm"><div className="text-xs font-medium uppercase tracking-wide text-slate-400">Your selection</div><div className="mt-1 font-semibold text-slate-800">{date}{selectedSlot ? ` · ${selectedSlot}` : ' · Select a time slot'}</div></div>

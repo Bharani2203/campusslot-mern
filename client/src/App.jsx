@@ -13,11 +13,12 @@ const ApprovalQueue = lazy(() => import('./pages/admin/ApprovalQueue'));
 const ManageLabs = lazy(() => import('./pages/admin/ManageLabs'));
 const ManageEquipment = lazy(() => import('./pages/admin/ManageEquipment'));
 const Profile = lazy(() => import('./pages/Profile'));
+const BookingVerification = lazy(() => import('./pages/BookingVerification'));
 
 function HomeRedirect() {
   const { user, loading } = useAuth();
   if (loading) return <div className="page-center"><span className="spinner" />Loading CampusSlot…</div>;
-  return <Navigate to={user ? (user.role === 'admin' ? '/admin' : '/resources') : '/login'} replace />;
+  return <Navigate to={user ? (user.role === 'admin' ? '/admin' : user.role === 'lab_staff' ? '/verify' : '/resources') : '/login'} replace />;
 }
 
 export default function App() {
@@ -34,6 +35,7 @@ export default function App() {
             <Route path="/resources/:resourceType/:id" element={<ProtectedRoute><ResourceDetail /></ProtectedRoute>} />
             <Route path="/my-bookings" element={<ProtectedRoute><MyBookings /></ProtectedRoute>} />
             <Route path="/profile" element={<ProtectedRoute><Profile /></ProtectedRoute>} />
+            <Route path="/verify" element={<ProtectedRoute allowedRoles={['admin', 'lab_staff']}><BookingVerification /></ProtectedRoute>} />
             <Route path="/admin" element={<ProtectedRoute allowedRoles={['admin']}><AdminDashboard /></ProtectedRoute>} />
             <Route path="/admin/approvals" element={<ProtectedRoute allowedRoles={['admin']}><ApprovalQueue /></ProtectedRoute>} />
             <Route path="/admin/labs" element={<ProtectedRoute allowedRoles={['admin']}><ManageLabs /></ProtectedRoute>} />

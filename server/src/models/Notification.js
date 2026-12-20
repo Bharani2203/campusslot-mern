@@ -16,12 +16,20 @@ const notificationSchema = new mongoose.Schema(
         'booking_approved',
         'booking_rejected',
         'booking_cancelled',
+        'waitlist_available',
+        'booking_reminder',
       ],
       required: true,
     },
     isRead: { type: Boolean, default: false },
+    bookingId: { type: mongoose.Schema.Types.ObjectId, ref: 'Booking', default: null },
   },
   { timestamps: true }
+);
+
+notificationSchema.index(
+  { userId: 1, type: 1, bookingId: 1 },
+  { unique: true, partialFilterExpression: { type: 'booking_reminder', bookingId: { $type: 'objectId' } } }
 );
 
 module.exports = mongoose.model('Notification', notificationSchema);

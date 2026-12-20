@@ -1,0 +1,51 @@
+const express = require('express');
+const Waitlist = require('../models/Waitlist');
+const Booking = require('../models/Booking');
+const Lab = require('../models/Lab');
+const Equipment = require('../models/Equipment');
+const authMiddleware = require('../middleware/authMiddleware');
+const { FIXED_TIME_SLOTS } = require('../utils/constants');
+const { isValidDate } = require('../utils/maintenance');
+const { isValidId, sendInvalidId } = require('../utils/http');
+
+const router = express.Router();
+const parseResourceType = (value) => {
+  if (typeof value !== 'string') return null;
+  const normalized = value.toLowerCase();
+  return normalized === 'lab' ? 'Lab' : normalized === 'equipment' ? 'Equipment' : null;
+};
+
+router.post('/', authMiddleware, async (req, res) => {
+  const resourceType = parseResourceType(req.body.resourceType);
+  const { resourceId, date, slot } = req.body;
+  if (!resourceType) return res.status(400).json({ message: 'resourceType must be lab or equipment' });
+  if (!isValidId(resourceId)) return sendInvalidId(res);
+  if (!isValidDate(date)) return res.status(400).json({ message: 'date must be a valid YYYY-MM-DD date' });
+  if (!FIXED_TIME_SLOTS.includes(slot)) return res.status(400).json({ message: 'slot must be one of the standard time slots' });
+  const Resource = resourceType === 'Lab' ? Lab : Equipment;
+  if (!(await Resource.exists({ _id: resourceId }))) return res.status(404).json({ message: 'Resource not found' });
+  const booked = await Booking.findOne({ resourceType, resourceId, date, slot, status: { $in: ['pending', 'approved'] } }).select('userId');
+  if (!booked) return res.status(409).json({ message: 'This slot is not currently booked' });
+  if (booked.userId.toString() === req.user.id) return res.status(409).json({ message: 'You already have a booking for this slot' });
+
+  try {
+    const entry = await Waitlist.create({ resourceType, resourceId, userId: req.user.id, date, slot, status: 'waiting' });
+    return res.status(201).json(entry);
+  } catch (error) {
+    if (error.code === 11000) return res.status(409).json({ message: 'You are already on the waitlist for this slot' });
+    throw error;
+  }
+});
+
+router.patch('/:id/cancel', authMiddleware, async (req, res) => {
+  if (!isValidId(req.params.id)) return sendInvalidId(res);
+  const entry = await Waitlist.findOneAndUpdate(
+    { _id: req.params.id, userId: req.user.id, status: { $in: ['waiting', 'notified'] } },
+    { $set: { status: 'cancelled' } },
+    { returnDocument: 'after' }
+  );
+  if (!entry) return res.status(404).json({ message: 'Active waitlist entry not found' });
+  return res.json(entry);
+});
+
+module.exports = router;

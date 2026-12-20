@@ -22,6 +22,7 @@ router.get('/summary', authMiddleware, requireRole('admin'), async (req, res) =>
     cancelledCount,
     totalLabs,
     totalEquipment,
+    noShowCount,
     bookingsByStatus,
     bookingsByResource,
     bookingsByDateRows,
@@ -32,6 +33,7 @@ router.get('/summary', authMiddleware, requireRole('admin'), async (req, res) =>
     Booking.countDocuments({ status: 'cancelled' }),
     Lab.countDocuments(),
     Equipment.countDocuments(),
+    Booking.countDocuments({ noShow: true }),
     Booking.aggregate([{ $group: { _id: '$status', count: { $sum: 1 } } }, { $sort: { _id: 1 } }]),
     Booking.aggregate([{ $group: { _id: '$resourceType', count: { $sum: 1 } } }, { $sort: { _id: 1 } }]),
     Booking.aggregate([
@@ -56,6 +58,7 @@ router.get('/summary', authMiddleware, requireRole('admin'), async (req, res) =>
     cancelledCount,
     totalLabs,
     totalEquipment,
+    noShowCount,
     bookingsByStatus: bookingsByStatus.map(({ _id, count }) => ({ status: _id, count })),
     bookingsByResource: bookingsByResource.map(({ _id, count }) => ({ resourceType: _id.toLowerCase(), count })),
     bookingsByDate,

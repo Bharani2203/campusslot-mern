@@ -23,6 +23,10 @@ const bookingSchema = new mongoose.Schema(
     purpose: { type: String, required: true, trim: true },
     status: { type: String, enum: BOOKING_STATUSES, default: 'pending' },
     adminNote: { type: String, default: '', trim: true },
+    verificationCode: { type: String, default: '', select: false },
+    checkedInAt: { type: Date, default: null },
+    checkedOutAt: { type: Date, default: null },
+    noShow: { type: Boolean, default: false, index: true },
   },
   { timestamps: true }
 );

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Activity, CalendarCheck2, CalendarClock, CalendarX2, Download, FlaskConical, Settings2 } from 'lucide-react';
+import { Activity, CalendarCheck2, CalendarClock, CalendarX2, Download, FlaskConical, Settings2, UserX } from 'lucide-react';
 import { analyticsApi } from '../../api/analyticsApi';
 import { adminApi } from '../../api/adminApi';
 import TrendChart from '../../components/analytics/TrendChart';
@@ -13,6 +13,7 @@ const metrics = [
   { key: 'cancelledCount', label: 'Cancelled', icon: CalendarX2, color: 'rose' },
   { key: 'totalLabs', label: 'Laboratories', icon: FlaskConical, color: 'blue' },
   { key: 'totalEquipment', label: 'Equipment items', icon: Settings2, color: 'violet' },
+  { key: 'noShowCount', label: 'No-shows', icon: UserX, color: 'rose' },
 ];
 
 export default function AdminDashboard() {

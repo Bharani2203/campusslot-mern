@@ -71,6 +71,7 @@ export function AuthProvider({ children }) {
     user,
     token: localStorage.getItem(TOKEN_KEY),
     isAdmin: user?.role === 'admin',
+    isLabStaff: user?.role === 'lab_staff',
     loading,
     login,
     register,

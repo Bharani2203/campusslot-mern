@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Bell, CalendarDays, FlaskConical, LayoutDashboard, LogOut, Menu, Settings2, X } from 'lucide-react';
 import { Link, NavLink } from 'react-router-dom';
 import { notificationApi } from '../../api/notificationApi';
+import { bookingApi } from '../../api/bookingApi';
 import { useAuth } from '../../context/AuthContext';
 
 function NotificationBell() {
@@ -17,7 +18,7 @@ function NotificationBell() {
     catch { setError('Notifications could not be loaded.'); }
   };
 
-  useEffect(() => { if (user) refresh(); }, [user?.id]);
+  useEffect(() => { if (user) bookingApi.generateUpcomingReminders().catch(() => {}).finally(refresh); }, [user?.id]);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -73,16 +74,19 @@ function NotificationBell() {
 }
 
 export default function Navbar() {
-  const { user, logout, isAdmin } = useAuth();
+  const { user, logout, isAdmin, isLabStaff } = useAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
   const links = user ? (isAdmin
     ? [
       { to: '/admin', label: 'Overview', icon: LayoutDashboard },
       { to: '/admin/approvals', label: 'Approvals', icon: CalendarDays },
+      { to: '/verify', label: 'Verification', icon: CalendarDays },
       { to: '/admin/labs', label: 'Labs', icon: FlaskConical },
       { to: '/admin/equipment', label: 'Equipment', icon: Settings2 },
     ]
-    : [
+    : isLabStaff ? [
+      { to: '/verify', label: 'Verification', icon: CalendarDays },
+    ] : [
       { to: '/resources', label: 'Browse resources', icon: FlaskConical },
       { to: '/my-bookings', label: 'My bookings', icon: CalendarDays },
     ]) : [];
@@ -96,7 +100,7 @@ export default function Navbar() {
   return (
     <header className="sticky top-0 z-40 border-b border-slate-200/80 bg-white/95 backdrop-blur">
       <div className="mx-auto flex h-[4.25rem] max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
-        <Link to={user ? (isAdmin ? '/admin' : '/resources') : '/'} className="flex items-center gap-2.5" onClick={() => setMobileOpen(false)}>
+        <Link to={user ? (isAdmin ? '/admin' : isLabStaff ? '/verify' : '/resources') : '/'} className="flex items-center gap-2.5" onClick={() => setMobileOpen(false)}>
           <span className="brand-mark"><FlaskConical size={19} /></span>
           <span><strong className="block text-sm tracking-tight text-slate-950">CampusSlot</strong><small className="hidden text-[10px] font-medium uppercase tracking-[.16em] text-slate-400 sm:block">Campus resources</small></span>
         </Link>

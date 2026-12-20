@@ -1,7 +1,7 @@
 import { Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 
-export default function ProtectedRoute({ children, allowedRoles = ['student', 'admin'] }) {
+export default function ProtectedRoute({ children, allowedRoles = ['student', 'admin', 'lab_staff'] }) {
   const { user, loading } = useAuth();
   const location = useLocation();
 

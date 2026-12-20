@@ -8,7 +8,7 @@ const FIXED_TIME_SLOTS = [
   '16:00-17:00',
 ];
 
-const ROLES = ['student', 'admin'];
+const ROLES = ['student', 'admin', 'lab_staff'];
 
 const BOOKING_STATUSES = [
   'pending',
