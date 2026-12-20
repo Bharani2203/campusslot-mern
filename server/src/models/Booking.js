@@ -23,7 +23,8 @@ const bookingSchema = new mongoose.Schema(
     purpose: { type: String, required: true, trim: true },
     status: { type: String, enum: BOOKING_STATUSES, default: 'pending' },
     adminNote: { type: String, default: '', trim: true },
-    verificationCode: { type: String, default: '', select: false },
+    verificationCode: { type: String, match: /^[A-Z0-9]{6}$/, select: false },
+    verificationToken: { type: String, select: false },
     checkedInAt: { type: Date, default: null },
     checkedOutAt: { type: Date, default: null },
     noShow: { type: Boolean, default: false, index: true },
@@ -31,8 +32,10 @@ const bookingSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+bookingSchema.index({ verificationCode: 1 }, { unique: true, sparse: true });
+
 bookingSchema.index(
-  { resourceId: 1, date: 1, slot: 1 },
+  { resourceId: 1, date: 1, slot: 1, userId: 1 },
   {
     unique: true,
     partialFilterExpression: { status: { $in: ['pending', 'approved'] } },

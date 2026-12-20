@@ -10,7 +10,8 @@ const { FIXED_TIME_SLOTS, BOOKING_STATUSES } = require('../utils/constants');
 const { isUnderMaintenance, isValidDate } = require('../utils/maintenance');
 const { isValidId, sendInvalidId } = require('../utils/http');
 const logActivity = require('../utils/activityLog');
-const { createVerificationCode, verifyCode } = require('../utils/bookingVerification');
+const { createVerificationCredentials, createVerificationToken, verifyToken } = require('../utils/bookingVerification');
+const { getResourceCapacity, syncSlotCapacity, reserveSlot, releaseSlot } = require('../utils/slotCapacity');
 
 const router = express.Router();
 const adminOnly = [authMiddleware, requireRole('admin')];
@@ -56,22 +57,27 @@ router.get('/availability', authMiddleware, async (req, res) => {
 
   const resource = await getResource(resourceType, resourceId);
   if (!resource) return res.status(404).json({ message: 'Resource not found' });
-  const bookings = await Booking.find({
-    resourceId,
-    date,
-    status: { $in: ['pending', 'approved'] },
-  }).select('slot');
-  const bookedSlots = new Set(bookings.map((booking) => booking.slot));
+  const capacityType = resourceType === 'Lab' ? 'seats' : 'equipment';
+  const capacity = getResourceCapacity(resourceType, resource);
+  const slotCapacities = await Promise.all(FIXED_TIME_SLOTS.map((slot) =>
+    syncSlotCapacity({ resourceId, date, slot, capacity })
+  ));
 
   return res.json({
     resourceType: resourceType.toLowerCase(),
     resourceId,
     date,
-    slots: FIXED_TIME_SLOTS.map((slot) => ({
-      slot,
-      status: isUnderMaintenance(resource, date, slot)
+    capacity,
+    capacityType,
+    slots: slotCapacities.map((slotCapacity) => ({
+      slot: slotCapacity.slot,
+      capacity: slotCapacity.capacity,
+      bookedCount: slotCapacity.bookedCount,
+      remainingCapacity: Math.max(0, slotCapacity.capacity - slotCapacity.bookedCount),
+      isFull: slotCapacity.bookedCount >= slotCapacity.capacity,
+      status: isUnderMaintenance(resource, date, slotCapacity.slot)
         ? 'maintenance'
-        : bookedSlots.has(slot)
+        : slotCapacity.bookedCount >= slotCapacity.capacity
           ? 'booked'
           : 'available',
     })),
@@ -97,15 +103,34 @@ router.post('/', authMiddleware, async (req, res) => {
     return res.status(409).json({ message: 'Resource is under maintenance for this slot' });
   }
 
-  const booking = await Booking.create({
-    resourceType,
+  const duplicate = await Booking.exists({
     resourceId,
-    userId: req.user.id,
     date,
     slot,
-    purpose: purpose.trim(),
-    status: 'pending',
+    userId: req.user.id,
+    status: { $in: ['pending', 'approved'] },
   });
+  if (duplicate) return res.status(409).json({ message: 'You already have an active booking for this slot' });
+  const capacity = getResourceCapacity(resourceType, resource);
+  const reservation = await reserveSlot({ resourceId, date, slot, capacity });
+  if (!reservation) return res.status(409).json({ message: 'This slot is full' });
+
+  let booking;
+  try {
+    booking = await Booking.create({
+      resourceType,
+      resourceId,
+      userId: req.user.id,
+      date,
+      slot,
+      purpose: purpose.trim(),
+      status: 'pending',
+    });
+  } catch (error) {
+    await releaseSlot({ resourceId, date, slot });
+    if (error.code === 11000) return res.status(409).json({ message: 'You already have an active booking for this slot' });
+    throw error;
+  }
   await Waitlist.updateOne(
     { resourceType, resourceId, userId: req.user.id, date, slot, status: 'notified' },
     { $set: { status: 'fulfilled' } }
@@ -159,18 +184,20 @@ router.get('/upcoming-reminders', authMiddleware, async (req, res) => {
 });
 
 router.post('/check-in', authMiddleware, requireRole('admin', 'lab_staff'), async (req, res) => {
-  const { verificationCode } = req.body;
-  if (typeof verificationCode !== 'string' || !verificationCode.trim()) return res.status(400).json({ message: 'verificationCode is required' });
-  let payload;
-  try { payload = verifyCode(verificationCode.trim()); }
-  catch { return res.status(400).json({ message: 'Verification code is invalid or expired' }); }
+  const code = typeof req.body.code === 'string' ? req.body.code.trim().toUpperCase() : '';
+  const token = typeof req.body.token === 'string' ? req.body.token.trim() : '';
+  if (!code && !token) return res.status(400).json({ message: 'code or token is required' });
+  if (code && !/^[A-Z0-9]{6}$/.test(code)) return res.status(400).json({ message: 'code must contain six letters or numbers' });
+  let lookup;
+  try { lookup = code ? { verificationCode: code } : { _id: verifyToken(token).bookingId, verificationToken: token }; }
+  catch { return res.status(400).json({ message: 'Verification token is invalid or expired' }); }
   const booking = await Booking.findOneAndUpdate(
-    { _id: payload.bookingId, verificationCode: verificationCode.trim(), status: 'approved', checkedInAt: null, noShow: { $ne: true } },
+    { ...lookup, status: 'approved', checkedInAt: null, noShow: { $ne: true } },
     { $set: { checkedInAt: new Date() } },
     { returnDocument: 'after', runValidators: true }
-  ).select('+verificationCode').populate('resourceId', 'name');
+  ).populate('resourceId', 'name');
   if (!booking) {
-    const exists = await Booking.exists({ _id: payload.bookingId, verificationCode: verificationCode.trim() });
+    const exists = await Booking.exists(lookup);
     return res.status(exists ? 409 : 404).json({ message: exists ? 'Booking is already checked in or is no longer active' : 'Booking verification code was not found' });
   }
   await logActivity(req, 'checked_in', 'Booking', booking._id, `Checked in ${booking.resourceId?.name || 'booking'}`);
@@ -178,36 +205,71 @@ router.post('/check-in', authMiddleware, requireRole('admin', 'lab_staff'), asyn
 });
 
 router.post('/check-out', authMiddleware, requireRole('admin', 'lab_staff'), async (req, res) => {
-  const { verificationCode } = req.body;
-  if (typeof verificationCode !== 'string' || !verificationCode.trim()) return res.status(400).json({ message: 'verificationCode is required' });
-  let payload;
-  try { payload = verifyCode(verificationCode.trim()); }
-  catch { return res.status(400).json({ message: 'Verification code is invalid or expired' }); }
+  const code = typeof req.body.code === 'string' ? req.body.code.trim().toUpperCase() : '';
+  const token = typeof req.body.token === 'string' ? req.body.token.trim() : '';
+  if (!code && !token) return res.status(400).json({ message: 'code or token is required' });
+  if (code && !/^[A-Z0-9]{6}$/.test(code)) return res.status(400).json({ message: 'code must contain six letters or numbers' });
+  let lookup;
+  try { lookup = code ? { verificationCode: code } : { _id: verifyToken(token).bookingId, verificationToken: token }; }
+  catch { return res.status(400).json({ message: 'Verification token is invalid or expired' }); }
   const booking = await Booking.findOneAndUpdate(
-    { _id: payload.bookingId, verificationCode: verificationCode.trim(), status: 'approved', checkedInAt: { $ne: null }, checkedOutAt: null, noShow: { $ne: true } },
+    { ...lookup, status: 'approved', checkedInAt: { $ne: null }, checkedOutAt: null, noShow: { $ne: true } },
     { $set: { checkedOutAt: new Date(), status: 'completed' } },
     { returnDocument: 'after', runValidators: true }
-  ).select('+verificationCode').populate('resourceId', 'name');
+  ).populate('resourceId', 'name');
   if (!booking) {
-    const exists = await Booking.exists({ _id: payload.bookingId, verificationCode: verificationCode.trim() });
+    const exists = await Booking.exists(lookup);
     return res.status(exists ? 409 : 404).json({ message: exists ? 'Booking is not checked in or is no longer active' : 'Booking verification code was not found' });
   }
   await logActivity(req, 'checked_out', 'Booking', booking._id, `Checked out ${booking.resourceId?.name || 'booking'}`);
+  await releaseSlot(booking);
   return res.json({ booking: { id: booking._id, resourceName: booking.resourceId?.name, date: booking.date, slot: booking.slot, checkedOutAt: booking.checkedOutAt } });
 });
 
 router.get('/:id/qr', authMiddleware, async (req, res) => {
   if (!isValidId(req.params.id)) return sendInvalidId(res);
-  const booking = await Booking.findById(req.params.id).select('+verificationCode').populate('resourceId', 'name');
+  const booking = await Booking.findById(req.params.id).select('+verificationCode +verificationToken').populate('resourceId', 'name');
   if (!booking) return res.status(404).json({ message: 'Booking not found' });
   if (req.user.role !== 'admin' && req.user.role !== 'lab_staff' && booking.userId.toString() !== req.user.id) {
-    return res.status(403).json({ message: 'You cannot access this booking verification code' });
+    return res.status(403).json({ message: 'Forbidden: you cannot access this booking verification code' });
   }
-  if (booking.status !== 'approved' || !booking.verificationCode) return res.status(409).json({ message: 'A verification code is available after approval' });
-  let payload;
-  try { payload = verifyCode(booking.verificationCode); }
-  catch { return res.status(410).json({ message: 'This booking verification code has expired' }); }
-  return res.json({ format: 'campusslot-booking-verification', payload: booking.verificationCode, verificationCode: booking.verificationCode, expiresAt: new Date(payload.exp * 1000), booking: { id: booking._id, resourceName: booking.resourceId?.name, date: booking.date, slot: booking.slot } });
+  if (booking.status !== 'approved') {
+    const messages = {
+      pending: 'Booking is pending approval; a verification code is not available yet.',
+      rejected: 'Booking was rejected; a verification code is not available.',
+      cancelled: 'Booking was cancelled; its verification code is no longer available.',
+      completed: 'Booking is completed; its verification code is no longer available.',
+    };
+    return res.status(409).json({ message: messages[booking.status] || `Booking status is ${booking.status}; verification is unavailable.` });
+  }
+
+  let tokenPayload = null;
+  if (booking.verificationToken) {
+    try { tokenPayload = verifyToken(booking.verificationToken); }
+    catch { tokenPayload = null; }
+  }
+  const validCode = /^[A-Z0-9]{6}$/.test(booking.verificationCode || '');
+  const validToken = tokenPayload?.bookingId === booking._id.toString();
+  if (!validCode || !validToken) {
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const credentials = !validCode ? createVerificationCredentials(booking) : {
+        code: booking.verificationCode,
+        token: createVerificationToken(booking),
+      };
+      booking.verificationCode = credentials.code;
+      booking.verificationToken = credentials.token;
+      try {
+        await booking.save();
+        tokenPayload = verifyToken(booking.verificationToken);
+        break;
+      } catch (error) {
+        if (error.code !== 11000 || validCode || attempt === 4) throw error;
+      }
+    }
+  } else {
+    tokenPayload = verifyToken(booking.verificationToken);
+  }
+  return res.json({ code: booking.verificationCode, token: booking.verificationToken, expiresAt: new Date(tokenPayload.exp * 1000) });
 });
 
 router.post('/:id/no-show', authMiddleware, requireRole('admin', 'lab_staff'), async (req, res) => {
@@ -218,6 +280,7 @@ router.post('/:id/no-show', authMiddleware, requireRole('admin', 'lab_staff'), a
     { returnDocument: 'after', runValidators: true }
   ).populate('resourceId', 'name');
   if (!booking) return res.status(409).json({ message: 'Booking cannot be marked as a no-show' });
+  await releaseSlot(booking);
   await logActivity(req, 'no_show', 'Booking', booking._id, `Marked ${booking.resourceId?.name || 'booking'} as a no-show`);
   return res.json({ booking: { id: booking._id, resourceName: booking.resourceId?.name, date: booking.date, slot: booking.slot, noShow: booking.noShow } });
 });
@@ -239,6 +302,10 @@ router.get('/', ...adminOnly, async (req, res) => {
     if (!resourceType) return res.status(400).json({ message: 'resourceType must be lab or equipment' });
     filter.resourceType = resourceType;
   }
+  if (req.query.resourceId) {
+    if (!isValidId(req.query.resourceId)) return sendInvalidId(res);
+    filter.resourceId = req.query.resourceId;
+  }
 
   return res.json(await Booking.find(filter)
     .populate('resourceId')
@@ -246,35 +313,32 @@ router.get('/', ...adminOnly, async (req, res) => {
     .sort({ createdAt: -1 }));
 });
 
-router.patch('/:id/approve', ...adminOnly, async (req, res) => {
+const updateBookingDecision = async (req, res, decision) => {
   if (!isValidId(req.params.id)) return sendInvalidId(res);
-  const pending = await Booking.findOne({ _id: req.params.id, status: 'pending' });
-  if (!pending) {
-    const exists = await Booking.exists({ _id: req.params.id });
-    return res.status(exists ? 409 : 404).json({ message: exists ? 'Only pending bookings can be approved' : 'Booking not found' });
+  const remarks = req.body.adminRemarks === undefined ? undefined : String(req.body.adminRemarks).trim();
+  if (decision === 'approved') {
+    const pending = await Booking.findOne({ _id: req.params.id, status: 'pending' });
+    if (!pending) {
+      const exists = await Booking.exists({ _id: req.params.id });
+      return res.status(exists ? 409 : 404).json({ message: exists ? 'Only pending bookings can be approved' : 'Booking not found' });
+    }
+    const verification = createVerificationCredentials(pending);
+    const update = { status: 'approved', verificationCode: verification.code, verificationToken: verification.token };
+    if (remarks !== undefined) update.adminNote = remarks;
+    const booking = await Booking.findOneAndUpdate(
+      { _id: req.params.id, status: 'pending' },
+      { $set: update },
+      { returnDocument: 'after', runValidators: true }
+    ).populate('resourceId');
+    if (!booking) return res.status(409).json({ message: 'Booking changed before approval could be saved' });
+    await logActivity(req, 'approved', 'Booking', booking._id, `Approved booking for ${booking.resourceId.name}`, { date: booking.date, slot: booking.slot });
+    await notify(booking.userId, 'booking_approved', 'Booking approved',
+      `Your booking for ${booking.resourceId.name} on ${booking.date} (${booking.slot}) was approved.`);
+    return res.json(booking);
   }
-  const update = { status: 'approved' };
-  update.verificationCode = createVerificationCode(pending);
-  if (req.body.adminRemarks !== undefined) update.adminNote = String(req.body.adminRemarks).trim();
-  const booking = await Booking.findOneAndUpdate(
-    { _id: req.params.id, status: 'pending' },
-    { $set: update },
-    { returnDocument: 'after', runValidators: true }
-  ).populate('resourceId');
-  if (!booking) {
-    const exists = await Booking.exists({ _id: req.params.id });
-    return res.status(exists ? 409 : 404).json({ message: exists ? 'Only pending bookings can be approved' : 'Booking not found' });
-  }
-  await logActivity(req, 'approved', 'Booking', booking._id, `Approved booking for ${booking.resourceId.name}`, { date: booking.date, slot: booking.slot });
-  await notify(booking.userId, 'booking_approved', 'Booking approved',
-    `Your booking for ${booking.resourceId.name} on ${booking.date} (${booking.slot}) was approved.`);
-  return res.json(booking);
-});
 
-router.patch('/:id/reject', ...adminOnly, async (req, res) => {
-  if (!isValidId(req.params.id)) return sendInvalidId(res);
   const update = { status: 'rejected' };
-  if (req.body.adminRemarks !== undefined) update.adminNote = String(req.body.adminRemarks).trim();
+  if (remarks !== undefined) update.adminNote = remarks;
   const booking = await Booking.findOneAndUpdate(
     { _id: req.params.id, status: 'pending' },
     { $set: update },
@@ -284,11 +348,21 @@ router.patch('/:id/reject', ...adminOnly, async (req, res) => {
     const exists = await Booking.exists({ _id: req.params.id });
     return res.status(exists ? 409 : 404).json({ message: exists ? 'Only pending bookings can be rejected' : 'Booking not found' });
   }
+  await releaseSlot(booking);
   await logActivity(req, 'rejected', 'Booking', booking._id, `Rejected booking for ${booking.resourceId.name}`, { date: booking.date, slot: booking.slot });
   await notifyNextWaitlistedStudent(booking);
   await notify(booking.userId, 'booking_rejected', 'Booking rejected',
     `Your booking for ${booking.resourceId.name} on ${booking.date} (${booking.slot}) was rejected.`);
   return res.json(booking);
+};
+
+router.patch('/:id/approve', ...adminOnly, async (req, res) => updateBookingDecision(req, res, 'approved'));
+router.patch('/:id/reject', ...adminOnly, async (req, res) => updateBookingDecision(req, res, 'rejected'));
+router.patch('/:id/decision', ...adminOnly, async (req, res) => {
+  const value = req.body.decision || req.body.status;
+  if (['approve', 'approved'].includes(value)) return updateBookingDecision(req, res, 'approved');
+  if (['reject', 'rejected'].includes(value)) return updateBookingDecision(req, res, 'rejected');
+  return res.status(400).json({ message: 'decision must be approve or reject' });
 });
 
 router.patch('/:id/cancel', authMiddleware, async (req, res) => {
@@ -299,14 +373,23 @@ router.patch('/:id/cancel', authMiddleware, async (req, res) => {
     return res.status(403).json({ message: 'You cannot cancel this booking' });
   }
 
+  const reason = req.body?.reason ?? req.body?.adminNote;
+  if (req.user.role === 'admin' && reason !== undefined && (typeof reason !== 'string' || reason.length > 500)) {
+    return res.status(400).json({ message: 'Cancellation reason must be 500 characters or fewer' });
+  }
+  const update = { status: 'cancelled' };
+  if (req.user.role === 'admin' && typeof reason === 'string' && reason.trim()) {
+    update.adminNote = reason.trim();
+  }
   const booking = await Booking.findOneAndUpdate(
     { _id: req.params.id, status: { $in: ['pending', 'approved'] } },
-    { $set: { status: 'cancelled' } },
+    { $set: update },
     { returnDocument: 'after', runValidators: true }
   ).populate('resourceId');
   if (!booking) return res.status(409).json({ message: 'Only pending or approved bookings can be cancelled' });
 
-  await logActivity(req, 'cancelled', 'Booking', booking._id, `Cancelled booking for ${booking.resourceId.name}`, { date: booking.date, slot: booking.slot });
+  await releaseSlot(booking);
+  await logActivity(req, 'cancelled', 'Booking', booking._id, `Cancelled booking for ${booking.resourceId.name}`, { date: booking.date, slot: booking.slot, reason: typeof reason === 'string' ? reason.trim() : '' });
   await notifyNextWaitlistedStudent(booking);
   await notify(booking.userId, 'booking_cancelled', 'Booking cancelled',
     `Your booking for ${booking.resourceId.name} on ${booking.date} (${booking.slot}) was cancelled.`);

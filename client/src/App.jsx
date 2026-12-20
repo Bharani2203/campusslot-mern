@@ -11,6 +11,7 @@ const MyBookings = lazy(() => import('./pages/student/MyBookings'));
 const AdminDashboard = lazy(() => import('./pages/admin/AdminDashboard'));
 const ApprovalQueue = lazy(() => import('./pages/admin/ApprovalQueue'));
 const ManageLabs = lazy(() => import('./pages/admin/ManageLabs'));
+const LabInspector = lazy(() => import('./pages/admin/LabInspector'));
 const ManageEquipment = lazy(() => import('./pages/admin/ManageEquipment'));
 const Profile = lazy(() => import('./pages/Profile'));
 const BookingVerification = lazy(() => import('./pages/BookingVerification'));
@@ -39,6 +40,7 @@ export default function App() {
             <Route path="/admin" element={<ProtectedRoute allowedRoles={['admin']}><AdminDashboard /></ProtectedRoute>} />
             <Route path="/admin/approvals" element={<ProtectedRoute allowedRoles={['admin']}><ApprovalQueue /></ProtectedRoute>} />
             <Route path="/admin/labs" element={<ProtectedRoute allowedRoles={['admin']}><ManageLabs /></ProtectedRoute>} />
+            <Route path="/admin/labs/:id" element={<ProtectedRoute allowedRoles={['admin']}><LabInspector /></ProtectedRoute>} />
             <Route path="/admin/equipment" element={<ProtectedRoute allowedRoles={['admin']}><ManageEquipment /></ProtectedRoute>} />
             <Route path="*" element={<HomeRedirect />} />
           </Routes>

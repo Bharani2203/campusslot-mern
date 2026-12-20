@@ -6,6 +6,7 @@ const Equipment = require('../models/Equipment');
 const authMiddleware = require('../middleware/authMiddleware');
 const { FIXED_TIME_SLOTS } = require('../utils/constants');
 const { isValidDate } = require('../utils/maintenance');
+const { getResourceCapacity } = require('../utils/slotCapacity');
 const { isValidId, sendInvalidId } = require('../utils/http');
 
 const router = express.Router();
@@ -23,10 +24,13 @@ router.post('/', authMiddleware, async (req, res) => {
   if (!isValidDate(date)) return res.status(400).json({ message: 'date must be a valid YYYY-MM-DD date' });
   if (!FIXED_TIME_SLOTS.includes(slot)) return res.status(400).json({ message: 'slot must be one of the standard time slots' });
   const Resource = resourceType === 'Lab' ? Lab : Equipment;
-  if (!(await Resource.exists({ _id: resourceId }))) return res.status(404).json({ message: 'Resource not found' });
-  const booked = await Booking.findOne({ resourceType, resourceId, date, slot, status: { $in: ['pending', 'approved'] } }).select('userId');
-  if (!booked) return res.status(409).json({ message: 'This slot is not currently booked' });
-  if (booked.userId.toString() === req.user.id) return res.status(409).json({ message: 'You already have a booking for this slot' });
+  const resource = await Resource.findById(resourceId);
+  if (!resource) return res.status(404).json({ message: 'Resource not found' });
+  const bookedCount = await Booking.countDocuments({ resourceType, resourceId, date, slot, status: { $in: ['pending', 'approved'] } });
+  const capacity = getResourceCapacity(resourceType, resource);
+  if (bookedCount < capacity) return res.status(409).json({ message: 'This slot still has capacity and is not waitlisted' });
+  const ownBooking = await Booking.exists({ resourceType, resourceId, userId: req.user.id, date, slot, status: { $in: ['pending', 'approved'] } });
+  if (ownBooking) return res.status(409).json({ message: 'You already have an active booking for this slot' });
 
   try {
     const entry = await Waitlist.create({ resourceType, resourceId, userId: req.user.id, date, slot, status: 'waiting' });

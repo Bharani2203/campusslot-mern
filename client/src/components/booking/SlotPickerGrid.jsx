@@ -1,12 +1,12 @@
 import { Clock3, Wrench } from 'lucide-react';
 
-export default function SlotPickerGrid({ slots = [], selectedSlot, onSelect, note, onWaitlist, waitlistedSlots = [], joiningSlot }) {
+export default function SlotPickerGrid({ slots = [], selectedSlot, onSelect, note, onWaitlist, waitlistedSlots = [], joiningSlot, capacityType = 'exclusive' }) {
   if (!slots.length) return <div className="empty-state">Choose a date to see available slots.</div>;
   return (
     <div>
       {note && <p className="mb-3 text-sm text-slate-500">{note}</p>}
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
-        {slots.map(({ slot, status }) => {
+        {slots.map(({ slot, status, remainingCapacity, capacity }) => {
           const selected = selectedSlot === slot;
           const blocked = status !== 'available';
           return (
@@ -22,6 +22,7 @@ export default function SlotPickerGrid({ slots = [], selectedSlot, onSelect, not
               {status === 'maintenance' ? <Wrench size={16} /> : <Clock3 size={16} />}
               <span>{slot}</span>
               <small>{status}</small>
+              <small>{capacityType === 'seats' ? `${remainingCapacity} seats remaining` : `${remainingCapacity} units remaining`}</small>
             </button>
           );
         })}

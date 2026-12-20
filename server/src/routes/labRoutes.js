@@ -4,7 +4,8 @@ const Equipment = require('../models/Equipment');
 const Booking = require('../models/Booking');
 const authMiddleware = require('../middleware/authMiddleware');
 const requireRole = require('../middleware/requireRole');
-const { updateMaintenance } = require('../utils/maintenance');
+const { updateMaintenance, isValidDate, isUnderMaintenance } = require('../utils/maintenance');
+const { FIXED_TIME_SLOTS } = require('../utils/constants');
 const { isValidId, sendInvalidId } = require('../utils/http');
 const logActivity = require('../utils/activityLog');
 
@@ -25,6 +26,46 @@ router.get('/', authMiddleware, async (req, res) => {
   ];
 
   return res.json(await Lab.find(filter).sort({ name: 1 }));
+});
+
+router.get('/:id/schedule', ...adminOnly, async (req, res) => {
+  if (!isValidId(req.params.id)) return sendInvalidId(res);
+  const { date } = req.query;
+  if (!isValidDate(date)) return res.status(400).json({ message: 'date must be a valid YYYY-MM-DD date' });
+  const lab = await Lab.findById(req.params.id);
+  if (!lab) return res.status(404).json({ message: 'Lab not found' });
+  const bookings = await Booking.find({ resourceType: 'Lab', resourceId: lab._id, date })
+    .populate('userId', 'name email')
+    .sort({ createdAt: -1 });
+  const capacity = Math.max(1, Number(lab.capacity) || 1);
+  const summarize = (items) => ({
+    approved: items.filter((booking) => booking.status === 'approved').length,
+    pending: items.filter((booking) => booking.status === 'pending').length,
+    checkedIn: items.filter((booking) => Boolean(booking.checkedInAt)).length,
+    noShow: items.filter((booking) => booking.noShow).length,
+  });
+  const slots = FIXED_TIME_SLOTS.map((slot) => {
+    const slotBookings = bookings.filter((booking) => booking.slot === slot);
+    const activeBookings = slotBookings.filter((booking) => ['pending', 'approved'].includes(booking.status));
+    return {
+      slot,
+      capacity,
+      bookedCount: activeBookings.length,
+      remainingCapacity: Math.max(0, capacity - activeBookings.length),
+      isFull: activeBookings.length >= capacity,
+      maintenance: isUnderMaintenance(lab, date, slot),
+      summary: summarize(slotBookings),
+      bookings: slotBookings,
+    };
+  });
+  return res.json({ labId: lab._id, date, capacity, summary: summarize(bookings), slots });
+});
+
+router.get('/:id', authMiddleware, async (req, res) => {
+  if (!isValidId(req.params.id)) return sendInvalidId(res);
+  const lab = await Lab.findById(req.params.id);
+  if (!lab) return res.status(404).json({ message: 'Lab not found' });
+  return res.json(lab);
 });
 
 router.post('/', ...adminOnly, async (req, res) => {

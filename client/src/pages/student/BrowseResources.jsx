@@ -52,7 +52,7 @@ export default function BrowseResources() {
       ) : (
         <section className="resource-grid mt-6">
           {resources.map((resource) => (
-            <article key={resource._id} className="resource-card">
+            <Link key={resource._id} to={`/resources/${type === 'labs' ? 'lab' : 'equipment'}/${resource._id}`} className="resource-card block cursor-pointer text-inherit no-underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600" onKeyDown={(event) => { if (event.key === ' ') { event.preventDefault(); event.currentTarget.click(); } }}>
               <div className="resource-card-art"><span className="resource-icon">{type === 'labs' ? 'LAB' : 'GEAR'}</span><BookingStatusBadge status={resource.status} /></div>
               <div className="p-5">
                 <h2 className="text-lg font-semibold text-slate-900">{resource.name}</h2>
@@ -62,9 +62,9 @@ export default function BrowseResources() {
                   {type === 'labs' ? <><span>{resource.location}</span><span className="inline-flex items-center gap-1"><Users size={14} />Capacity {resource.capacity}</span></> : <><span>SN {resource.serialNo}</span><span>{resource.labId?.name || 'Campus equipment'}</span></>}
                 </div>
                 {resource.status === 'maintenance' && resource.maintenanceNote && <p className="mt-3 rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700">{resource.maintenanceNote}</p>}
-                <Link className="resource-link mt-5" to={`/resources/${type === 'labs' ? 'lab' : 'equipment'}/${resource._id}`}>View availability <ArrowUpRight size={16} /></Link>
+                <span className="resource-link mt-5">View availability <ArrowUpRight size={16} /></span>
               </div>
-            </article>
+            </Link>
           ))}
         </section>
       )}

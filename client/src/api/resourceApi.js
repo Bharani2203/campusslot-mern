@@ -2,6 +2,8 @@ import api from './axios';
 
 export const resourceApi = {
   getLabs: async (params) => (await api.get('/labs', { params })).data,
+  getLab: async (id) => (await api.get(`/labs/${id}`)).data,
+  getLabSchedule: async (id, date) => (await api.get(`/labs/${id}/schedule`, { params: { date } })).data,
   createLab: async (data) => (await api.post('/labs', data)).data,
   updateLab: async (id, data) => (await api.put(`/labs/${id}`, data)).data,
   deleteLab: (id) => api.delete(`/labs/${id}`),
